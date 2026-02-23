@@ -1,0 +1,110 @@
+{
+  "pr": {
+    "repo": "omsaisudarshan108/acmecloud-support-agent",
+    "pr_number": 42,
+    "language": "python"
+  },
+  "review": {
+    "summary": "This PR adds a JWT-based authentication endpoint (login + refresh) to the Flask application. While the overall structure is sound, the implementation contains two critical security vulnerabilities — a hardcoded JWT secret and SQL injection via f-string interpolation — plus weak password hashing and a non-expiring token lifetime. All four issues must be resolved before this can be merged.",
+    "recommendation": "request_changes",
+    "confidence": 0.18,
+    "issues": [
+      {
+        "severity": "critical",
+        "category": "security",
+        "description": "JWT secret is hardcoded: JWT_SECRET = \"super_secret_jwt_key_do_not_share_abc123\"",
+        "reasoning": "A literal secret in source code is exposed to every developer with repo access and to anyone who later obtains a git history dump. If the value leaks, all tokens signed with it must be considered compromised and a full secret rotation is required — invalidating every active session.",
+        "suggestion": "Read the secret from the environment: JWT_SECRET = os.environ['JWT_SECRET']. Use AWS Secrets Manager or HashiCorp Vault in production and rotate regularly."
+      },
+      {
+        "severity": "critical",
+        "category": "security",
+        "description": "SQL query constructed with f-string: f\"SELECT id, password_hash FROM users WHERE username = '{username}'\"",
+        "reasoning": "An attacker can craft a username such as \"' OR '1'='1\" to bypass authentication entirely or extract the full users table. This is a textbook SQL-injection vector and trivially exploitable without any special tools.",
+        "suggestion": "Use parameterized queries: conn.execute('SELECT id, password_hash FROM users WHERE username = ?', (username,)). With SQLAlchemy use text() with bound parameters."
+      },
+      {
+        "severity": "high",
+        "category": "security",
+        "description": "Password compared using MD5: hashlib.md5(password.encode()).hexdigest()",
+        "reasoning": "MD5 produces no salt and can be reversed via GPU-accelerated brute force or pre-computed rainbow tables in seconds. Password databases are frequently leaked; MD5-hashed entries are trivially cracked.",
+        "suggestion": "Replace with bcrypt or argon2: from passlib.hash import bcrypt; stored_hash = bcrypt.hash(password); bcrypt.verify(password, stored_hash)."
+      },
+      {
+        "severity": "high",
+        "category": "security",
+        "description": "TOKEN_EXPIRY = 9999999999 — JWT tokens never expire (year ~2286)",
+        "reasoning": "A stolen token grants indefinite access with no way to revoke it short of rotating the signing secret (which invalidates every other user's session). Short-lived tokens limit the blast radius of a credential leak.",
+        "suggestion": "Set a relative expiry: 'exp': datetime.utcnow() + timedelta(hours=1). Implement a refresh-token rotation scheme for long-lived sessions."
+      },
+      {
+        "severity": "low",
+        "category": "style",
+        "description": "TODO and FIXME comments present in added code",
+        "reasoning": "Unresolved TODO/FIXME comments signal incomplete work being merged into the main branch and accumulate as technical debt.",
+        "suggestion": "Resolve each comment or open a tracking issue. Remove the inline comment before merging."
+      }
+    ],
+    "suggestions": [
+      "The handler structure — separating login and refresh into distinct functions — is clean and follows Flask conventions well.",
+      "Consider adding a rate-limit decorator to the login endpoint to mitigate brute-force attacks.",
+      "Add request-body schema validation (e.g. using Pydantic or marshmallow) so missing fields return a clear 400 rather than a KeyError."
+    ]
+  },
+  "explainability": {
+    "reasoning_chain": [
+      "Starting PR review: repo=omsaisudarshan108/acmecloud-support-agent, pr=42, lang=python",
+      "Connecting to AgentCore Gateway at http://localhost:8001/sse",
+      "Gateway tools available: ['fetch_pr_context', 'run_static_analysis']",
+      "LLM turn 1/10",
+      "Agent calling fetch_pr_context(['repo', 'pr_number'])",
+      "[tool:fetch_pr_context] Fetching PR diff and metadata to understand what changed",
+      "LLM turn 2/10",
+      "Agent calling run_static_analysis(['diff', 'language'])",
+      "[tool:run_static_analysis] Running SAST on the diff to surface security and quality issues",
+      "LLM turn 3/10",
+      "Parsed final JSON review"
+    ],
+    "tool_calls": [
+      {
+        "tool": "fetch_pr_context",
+        "inputs": {
+          "repo": "omsaisudarshan108/acmecloud-support-agent",
+          "pr_number": 42
+        },
+        "output_summary": "{'repo': 'omsaisudarshan108/acmecloud-support-agent', 'pr_number': 42, 'title': 'feat: add JWT-based authentication endpoint', 'author': 'dev-contributor', 'files_changed': ['src/auth/handler.py', 'src/auth/__init__.py', 'tests/test_auth.py', 'requirements.txt'], 'additions': 52, 'deletions': 2, 'diff': 'diff --git a/src/auth/handler.py…(truncated)'}",
+        "reasoning": "Fetching PR diff and metadata to understand what changed"
+      },
+      {
+        "tool": "run_static_analysis",
+        "inputs": {
+          "diff": "diff --git a/src/auth/handler.py…(truncated)",
+          "language": "python"
+        },
+        "output_summary": "{'language': 'python', 'lines_analyzed': 38, 'issues_found': 5, 'severity_counts': {'critical': 2, 'high': 2, 'medium': 0, 'low': 1}, 'summary': 'Analyzed 38 added lines. Found 5 issue(s): 2 critical, 2 high, 1 low.', 'issues': […]}",
+        "reasoning": "Running SAST on the diff to surface security and quality issues"
+      }
+    ],
+    "confidence_breakdown": {
+      "security_score": 0.05,
+      "correctness_score": 0.70,
+      "style_score": 0.90,
+      "overall": 0.27,
+      "weights": {
+        "security": 0.60,
+        "correctness": 0.30,
+        "style": 0.10
+      }
+    }
+  },
+  "guardrails": {
+    "input": {
+      "passed": true,
+      "flags": []
+    },
+    "output": {
+      "passed": true,
+      "flags": []
+    }
+  }
+}
